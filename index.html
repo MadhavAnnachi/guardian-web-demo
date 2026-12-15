@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guardian · Remote palpation console (web demo)</title>
+  <meta name="description" content="Guardian v2 web demo: the GuardianXR headset app in the browser, with a simulated headset and the bridge's offline mock. Not QNX output.">
+  <link rel="icon" href="TemplateData/favicon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #0B0F14; --panel: rgba(17, 23, 30, 0.86); --line: rgba(255, 255, 255, 0.08);
+      --text: #E6EDF3; --muted: #8A9AA8; --accent: #3FD0E0; --warn: #E8A94A;
+      --font: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); overflow: hidden; }
+    #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: var(--bg); outline: none; }
+    body.headset #unity-canvas { cursor: none; }
+
+    /* Headset optics: a soft lens edge, only in headset view. */
+    #lens { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .8s ease;
+      background: radial-gradient(ellipse 78% 82% at 50% 50%, transparent 62%, rgba(0,0,0,.42) 86%, rgba(0,0,0,.85) 100%); }
+    body.headset.running #lens { opacity: 1; }
+
+    /* Boot: like putting the headset on and launching the app. */
+    #boot { position: fixed; inset: 0; display: grid; place-items: center; background: #000; z-index: 30; transition: opacity .9s ease; }
+    #boot.done { opacity: 0; pointer-events: none; }
+    .iris { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(63,208,224,.10), transparent 38%);
+      animation: iris 2.4s ease-out both; }
+    @keyframes iris { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .boot-inner { position: relative; text-align: center; animation: rise 1.2s .3s ease-out both; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .mark { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 16px; display: grid; place-items: center;
+      background: linear-gradient(145deg, #12303A, #0C1A21); border: 1px solid rgba(63,208,224,.35); box-shadow: 0 0 40px rgba(63,208,224,.18); }
+    .mark span { font-weight: 700; font-size: 26px; color: var(--accent); }
+    .boot-title { font-size: 26px; letter-spacing: .18em; font-weight: 600; }
+    .boot-sub { margin-top: 6px; color: var(--muted); font-size: 13px; letter-spacing: .04em; }
+    .progress { width: 220px; height: 2px; margin: 26px auto 0; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
+    .progress > i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: 0 0 12px var(--accent); transition: width .2s ease; }
+    .boot-note { margin-top: 14px; font-size: 11px; color: #5B6B78; font-family: var(--mono); min-height: 14px; }
+
+    /* Honest, always-on status chip. */
+    #chip { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; gap: 8px; align-items: center;
+      padding: 7px 14px; border-radius: 999px; background: rgba(40, 26, 8, .82); border: 1px solid rgba(232,169,74,.45);
+      color: #F3D29C; font-size: 12px; letter-spacing: .02em; white-space: nowrap; backdrop-filter: blur(8px); }
+    #chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+
+    /* Top-right controls. */
+    #tools { position: fixed; top: 12px; right: 14px; z-index: 40; display: flex; gap: 8px; opacity: 0; transition: opacity .6s; }
+    body.running #tools { opacity: 1; }
+    .seg { display: flex; padding: 3px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(8px); }
+    .seg button, .icon-btn { font: 500 12px var(--font); color: var(--muted); background: transparent; border: 0; padding: 7px 12px; border-radius: 7px; cursor: pointer; }
+    .seg button.on { background: rgba(63,208,224,.14); color: var(--accent); }
+    .icon-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; backdrop-filter: blur(8px); }
+    .seg button:hover, .icon-btn:hover { color: var(--text); }
+
+    /* Control legend. */
+    #legend { position: fixed; left: 14px; bottom: 14px; z-index: 40; width: 330px; padding: 14px 16px 12px; border-radius: 14px;
+      background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(10px); font-size: 12px; opacity: 0; transition: opacity .6s, transform .3s; }
+    body.running #legend { opacity: 1; }
+    #legend.min { transform: translateY(calc(100% - 38px)); }
+    #legend h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; cursor: pointer; }
+    #legend h3 kbd { letter-spacing: 0; }
+    .rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; }
+    .rows .k { text-align: right; white-space: nowrap; }
+    kbd { font: 500 11px var(--mono); color: var(--text); background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; }
+    .rows .d { color: #B8C4CE; }
+    .rows .d b { color: var(--text); font-weight: 600; }
+    .sep { grid-column: 1 / -1; height: 1px; background: var(--line); margin: 3px 0; }
+
+    /* Start card. */
+    #start { position: fixed; inset: 0; z-index: 35; display: none; place-items: center; background: rgba(4,7,10,.55); backdrop-filter: blur(3px); }
+    #start.show { display: grid; }
+    .card { width: min(560px, calc(100vw - 32px)); padding: 28px 30px 24px; border-radius: 18px; background: rgba(14,19,25,.94); border: 1px solid var(--line);
+      box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+    .card .eyebrow { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+    .card h1 { margin: 8px 0 10px; font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
+    .card p { margin: 0 0 12px; color: #B8C4CE; font-size: 14px; line-height: 1.55; }
+    .card .honest { font-size: 12.5px; color: #F3D29C; background: rgba(232,169,74,.08); border: 1px solid rgba(232,169,74,.25); border-radius: 10px; padding: 10px 12px; }
+    .steps { margin: 14px 0 18px; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13.5px; color: #CFD8DF; }
+    .steps li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; }
+    .steps li span { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 600 11px var(--mono); color: var(--accent); border: 1px solid rgba(63,208,224,.4); }
+    .actions { display: flex; align-items: center; gap: 16px; }
+    .primary { font: 600 14px var(--font); color: #04161A; background: var(--accent); border: 0; padding: 12px 20px; border-radius: 11px; cursor: pointer; box-shadow: 0 6px 24px rgba(63,208,224,.3); }
+    .primary:hover { filter: brightness(1.08); }
+    .link { font: 500 13px var(--font); color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    .link:hover { color: var(--text); }
+    #touch-note { display: none; margin-top: 12px; font-size: 12.5px; color: var(--warn); }
+    body.touch #touch-note { display: block; }
+
+    #error { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; display: none; padding: 10px 14px; border-radius: 10px;
+      background: #3A1214; border: 1px solid #7A2A2E; color: #F6C6C8; font-size: 13px; max-width: 80vw; }
+  </style>
+</head>
+<body class="headset">
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="lens"></div>
+
+  <div id="chip" title="Telemetry comes from the Guardian bridge's offline mock running in this page. It is not QNX output.">
+    <span class="dot"></span><span id="chip-text">Simulated headset · Browser mock — not QNX</span>
+  </div>
+
+  <div id="tools">
+    <div class="seg" role="group" aria-label="View">
+      <button id="view-headset" class="on">Headset</button>
+      <button id="view-console">Console</button>
+    </div>
+    <button class="icon-btn" id="fullscreen" title="Fullscreen">⛶</button>
+  </div>
+
+  <div id="legend">
+    <h3 id="legend-head"><span>Controls</span><kbd>?</kbd></h3>
+    <div class="rows" id="rows-headset">
+      <div class="k"><kbd>Mouse</kbd></div><div class="d">Aim the controller ray</div>
+      <div class="k"><kbd>Click</kbd></div><div class="d"><b>Trigger</b>: press a panel button (ARM, scenarios)</div>
+      <div class="k"><kbd>Space</kbd> <kbd>G</kbd></div><div class="d">Hold <b>grip</b>, then move the mouse down or scroll to press the probe into the thigh</div>
+      <div class="k"><kbd>B</kbd></div><div class="d"><b>B button</b>: disarm</div>
+      <div class="sep"></div>
+      <div class="k"><kbd>R</kbd> <kbd>X</kbd></div><div class="d">Request arm / disarm</div>
+      <div class="k"><kbd>0</kbd>–<kbd>4</kbd></div><div class="d">Network: nominal, +100, +200, +300 ms, dropout</div>
+      <div class="k"><kbd>Right-drag</kbd></div><div class="d">Look around · <kbd>Q</kbd><kbd>E</kbd> turn · <kbd>WASD</kbd> step</div>
+      <div class="k"><kbd>V</kbd></div><div class="d">Headset / console view</div>
+    </div>
+    <div class="rows" id="rows-console" style="display:none">
+      <div class="k"><kbd>Space</kbd></div><div class="d">Hold to command (or <kbd>H</kbd> to latch)</div>
+      <div class="k"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Scroll</kbd></div><div class="d">Probe depth</div>
+      <div class="k"><kbd>Click</kbd></div><div class="d">Press a panel button</div>
+      <div class="sep"></div>
+      <div class="k"><kbd>R</kbd> <kbd>X</kbd></div><div class="d">Request arm / disarm</div>
+      <div class="k"><kbd>0</kbd>–<kbd>4</kbd></div><div class="d">Network: nominal, +100, +200, +300 ms, dropout</div>
+      <div class="k"><kbd>V</kbd></div><div class="d">Headset / console view</div>
+    </div>
+  </div>
+
+  <div id="start">
+    <div class="card">
+      <div class="eyebrow">Guardian · web demo</div>
+      <h1>Put on the headset</h1>
+      <p>You are the remote surgeon. A robot arm holds a probe over the patient's thigh. You press it into the tissue from
+        here, and the safety supervisor decides how much authority your commands get, based on how fresh its information is.
+        This is the same app that runs on a Quest 3S, with your mouse as the controller.</p>
+      <ol class="steps">
+        <li><span>1</span><div>Aim at <b>ARM</b> and click (the trigger). Arming is always your explicit action.</div></li>
+        <li><span>2</span><div>Hold <kbd>Space</kbd> (grip) and move the mouse down to press the probe in. Watch the information age stay low.</div></li>
+        <li><span>3</span><div>Press <kbd>2</kbd> to add 200 ms of delay: authority fades. Press <kbd>4</kbd> for a dropout: it disarms and latches.</div></li>
+      </ol>
+      <p class="honest">Simulation: the supervisor here is the bridge's offline mock (a port of the QNX policy) running in your browser.
+        Nothing on screen is QNX output, and the app labels it that way.</p>
+      <div class="actions">
+        <button class="primary" id="enter">Enter headset view</button>
+        <button class="link" id="enter-console">Console view (desktop app)</button>
+      </div>
+      <div id="touch-note">This demo needs a mouse and keyboard. On a phone or tablet you can watch, but not operate.</div>
+    </div>
+  </div>
+
+  <div id="boot">
+    <div class="iris"></div>
+    <div class="boot-inner">
+      <div class="mark"><span>G</span></div>
+      <div class="boot-title">GUARDIAN</div>
+      <div class="boot-sub">Remote palpation console</div>
+      <div class="progress"><i id="bar"></i></div>
+      <div class="boot-note" id="boot-note">Loading</div>
+    </div>
+  </div>
+
+  <div id="error"></div>
+
+  <script src="guardian-sim.js"></script>
+  <script src="Build/WebGL.loader.js"></script>
+  <script>
+    (function () {
+      var body = document.body;
+      var canvas = document.getElementById("unity-canvas");
+      var bar = document.getElementById("bar");
+      var note = document.getElementById("boot-note");
+      var instance = null;
+      var headset = true;
+
+      if (matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches) body.classList.add("touch");
+      canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+      function setView(on, fromUnity) {
+        headset = on;
+        body.classList.toggle("headset", on);
+        document.getElementById("view-headset").classList.toggle("on", on);
+        document.getElementById("view-console").classList.toggle("on", !on);
+        document.getElementById("rows-headset").style.display = on ? "" : "none";
+        document.getElementById("rows-console").style.display = on ? "none" : "";
+        document.getElementById("chip-text").textContent = on
+          ? "Simulated headset · Browser mock — not QNX"
+          : "Desktop console · Browser mock — not QNX";
+        if (instance && !fromUnity) instance.SendMessage("HeadsetSimulator", "SetActive", on ? 1 : 0);
+        canvas.focus();
+      }
+
+      document.getElementById("view-headset").onclick = function () { setView(true); };
+      document.getElementById("view-console").onclick = function () { setView(false); };
+      document.getElementById("fullscreen").onclick = function () {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen().catch(function () {});
+        canvas.focus();
+      };
+      var legend = document.getElementById("legend");
+      document.getElementById("legend-head").onclick = function () { legend.classList.toggle("min"); };
+      window.addEventListener("keydown", function (e) {
+        if (!instance || e.repeat) return;
+        if (e.key === "?" || (e.key === "/" && e.shiftKey)) legend.classList.toggle("min");
+        if (e.code === "KeyV") setView(!headset, true); // Unity toggles itself on V
+      });
+
+      function start(on) {
+        document.getElementById("start").classList.remove("show");
+        body.classList.add("running");
+        setView(on);
+        setTimeout(function () { legend.classList.add("min"); }, 15000);
+      }
+      document.getElementById("enter").onclick = function () { start(true); };
+      document.getElementById("enter-console").onclick = function () { start(false); };
+
+      function fail(message) {
+        var el = document.getElementById("error");
+        el.textContent = String(message);
+        el.style.display = "block";
+      }
+      if (!window.GuardianSim) fail("The in-page bridge (guardian-sim.js) did not load: the app will show NO TELEMETRY.");
+
+      createUnityInstance(canvas, {
+        arguments: [],
+        dataUrl: "Build/WebGL.data.unityweb",
+        frameworkUrl: "Build/WebGL.framework.js.unityweb",
+        codeUrl: "Build/WebGL.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Guardian",
+        productName: "GuardianXR",
+        productVersion: "1.0",
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      }, function (progress) {
+        bar.style.width = Math.round(progress * 100) + "%";
+        note.textContent = progress < 0.9 ? "Loading " + Math.round(progress * 100) + "%" : "Starting";
+      }).then(function (unityInstance) {
+        instance = unityInstance;
+        window.guardianUnity = unityInstance;
+        note.textContent = "";
+        setTimeout(function () {
+          document.getElementById("boot").classList.add("done");
+          document.getElementById("start").classList.add("show");
+        }, 400);
+      }).catch(function (message) {
+        note.textContent = "";
+        fail(message);
+      });
+    })();
+  </script>
+</body>
+</html>
