@@ -118,7 +118,8 @@
       <div class="k"><kbd>B</kbd></div><div class="d"><b>B button</b>: disarm</div>
       <div class="sep"></div>
       <div class="k"><kbd>R</kbd> <kbd>X</kbd></div><div class="d">Request arm / disarm</div>
-      <div class="k"><kbd>0</kbd>–<kbd>4</kbd></div><div class="d">Network: nominal, +100, +200, +300 ms, dropout</div>
+      <div class="k"><kbd>0</kbd>–<kbd>9</kbd></div><div class="d">Network: <b>0</b> nominal · <b>1–3</b> +100/+200/+300 ms · <b>4</b> dropout · <b>5–9</b> +20/50/70/90/120 ms</div>
+      <div class="k"><kbd>C</kbd></div><div class="d"><b>X button</b>: place the bench in view (or drag <b>MOVE</b> with the trigger)</div>
       <div class="k"><kbd>Right-drag</kbd></div><div class="d">Look around · <kbd>Q</kbd><kbd>E</kbd> turn · <kbd>WASD</kbd> step</div>
       <div class="k"><kbd>V</kbd></div><div class="d">Headset / console view</div>
     </div>
@@ -128,7 +129,7 @@
       <div class="k"><kbd>Click</kbd></div><div class="d">Press a panel button</div>
       <div class="sep"></div>
       <div class="k"><kbd>R</kbd> <kbd>X</kbd></div><div class="d">Request arm / disarm</div>
-      <div class="k"><kbd>0</kbd>–<kbd>4</kbd></div><div class="d">Network: nominal, +100, +200, +300 ms, dropout</div>
+      <div class="k"><kbd>0</kbd>–<kbd>9</kbd></div><div class="d">Network: <b>0</b> nominal · <b>1–3</b> +100/+200/+300 ms · <b>4</b> dropout · <b>5–9</b> +20/50/70/90/120 ms</div>
       <div class="k"><kbd>V</kbd></div><div class="d">Headset / console view</div>
     </div>
   </div>
@@ -143,7 +144,7 @@
       <ol class="steps">
         <li><span>1</span><div>Aim at <b>ARM</b> and click (the trigger). Arming is always your explicit action.</div></li>
         <li><span>2</span><div>Hold <kbd>Space</kbd> (grip) and move the mouse down to press the probe in. Watch the information age stay low.</div></li>
-        <li><span>3</span><div>Press <kbd>2</kbd> to add 200 ms of delay: authority fades. Press <kbd>4</kbd> for a dropout: it disarms and latches.</div></li>
+        <li><span>3</span><div>Click a delay on the network panel (or press <kbd>1</kbd> for +100 ms): past 80 ms authority fades. Click <b>Dropout</b> (<kbd>4</kbd>): it disarms and latches.</div></li>
       </ol>
       <p class="honest">Simulation: the supervisor here is the bridge's offline mock (a port of the QNX policy) running in your browser.
         Nothing on screen is QNX output, and the app labels it that way.</p>
@@ -169,7 +170,7 @@
   <div id="error"></div>
 
   <script src="guardian-sim.js"></script>
-  <script src="Build/WebGL.loader.js"></script>
+  <script src="Build/{{{ LOADER_FILENAME }}}"></script>
   <script>
     (function () {
       var body = document.body;
@@ -229,13 +230,18 @@
 
       createUnityInstance(canvas, {
         arguments: [],
-        dataUrl: "Build/WebGL.data.unityweb",
-        frameworkUrl: "Build/WebGL.framework.js.unityweb",
-        codeUrl: "Build/WebGL.wasm.unityweb",
+        dataUrl: "Build/{{{ DATA_FILENAME }}}",
+        frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+        codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+        symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
         streamingAssetsUrl: "StreamingAssets",
-        companyName: "Guardian",
-        productName: "GuardianXR",
-        productVersion: "1.0",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
         devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
       }, function (progress) {
         bar.style.width = Math.round(progress * 100) + "%";

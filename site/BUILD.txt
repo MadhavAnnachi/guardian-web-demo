@@ -1,0 +1,1 @@
+Built from guardian-v2 e729259 plus the uncommitted web-demo hooks (HeadsetSimulator, BrowserMockLink, BuildWebGL) on 2026-12-15T17:41Z

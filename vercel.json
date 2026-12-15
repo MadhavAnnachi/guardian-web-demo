@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "cleanUrls": true,
+  "framework": null,
+  "outputDirectory": "site",
   "headers": [
     {
       "source": "/Build/(.*).unityweb",
