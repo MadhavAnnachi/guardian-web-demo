@@ -51,6 +51,11 @@ and start/stop races leave nothing running.
 
 ## Timing note
 
+The Link health numbers (information age, link age) refresh every half second in the web build and show the
+worst value seen in that window, in whole milliseconds, so they are readable and never hide a spike. The
+sparkline, authority bar, arm state and the supervisor itself still update every frame. (`ConsoleHud`, WebGL only;
+the Quest and desktop builds are unchanged.)
+
 Information age in the browser is the worker's loop plus the injected delay. At +200 ms it sits about 30–50 ms
 under the 250 ms cut-off, so on a slow or heavily loaded machine that preset can go straight to DISARMED;
 +100 ms always shows a gentle fade.
